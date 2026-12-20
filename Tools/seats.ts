@@ -9,6 +9,11 @@
  * wins (it is this flight's own map) and the seat line names the row, so the config can
  * be corrected.
  *
+ * When the layout's `seat_data` lists its seats (`seats`), a seat the map shows but the list
+ * lacks is left out of the counts and the ranking and named (`onLayout`); a list with no
+ * entry for a row the map shows is not used. `extra_legroom_seats` gives extra legroom seat
+ * by seat and beats `extra_legroom_rows`.
+ *
  * An exit row makes exit seats only from each window to the first aisle inboard of it
  * (`outboardSeats`): on a twin-aisle row the centre section is not an exit seat.
  *
@@ -65,6 +70,10 @@ export interface RowData {
   extraLegroomRowsKnown: boolean;
   /** The seat_data entry used: the layout, or the aircraft code. */
   key?: string;
+  /** `seats`: row -> the seat letters this layout has, when the entry lists them. */
+  seats?: Map<number, string>;
+  /** `extra_legroom_seats`: extra legroom seat by seat; beats `extra_legroom_rows`. */
+  extraLegroomSeats?: Set<string>;
 }
 
 interface SeatingPrefs {
@@ -95,7 +104,11 @@ export function rowDataFor(cfg: Config, airline: string, aircraftCode: string, l
   const key = layout !== undefined && byAirline[layout] ? layout : byAirline[aircraftCode] ? aircraftCode : undefined;
   const d = key ? byAirline[key]! : {};
   const exitRows = nums(d.exit_rows);
-  const extraLegroomRows = nums(d.extra_legroom_rows);
+  const seats = seatList(d.seats);
+  const legroomSeats = Array.isArray(d.extra_legroom_seats)
+    ? new Set(d.extra_legroom_seats.filter((x): x is string => typeof x === "string").map((x) => x.trim().toUpperCase()))
+    : undefined;
+  const extraLegroomRows = legroomSeats ? [...new Set([...legroomSeats].map((id) => parseInt(id, 10)))] : nums(d.extra_legroom_rows);
   return {
     exitRows,
     extraLegroomRows,
@@ -103,6 +116,44 @@ export function rowDataFor(cfg: Config, airline: string, aircraftCode: string, l
     exitRowsKnown: exitRows.length > 0,
     extraLegroomRowsKnown: extraLegroomRows.length > 0,
     ...(key ? { key } : {}),
+    ...(seats ? { seats } : {}),
+    ...(legroomSeats?.size ? { extraLegroomSeats: legroomSeats } : {}),
+  };
+}
+
+/** `seats: { 42: ABCJKL, ... }` -> row -> letters. Anything else is no list at all. */
+function seatList(v: unknown): Map<number, string> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out = new Map<number, string>();
+  for (const [row, letters] of Object.entries(v)) {
+    const r = Number(row);
+    if (!Number.isInteger(r) || typeof letters !== "string" || !/^[A-Z]+$/i.test(letters)) return undefined;
+    out.set(r, letters.toUpperCase());
+  }
+  return out.size ? out : undefined;
+}
+
+/**
+ * The seats this map shows that its layout has. When the layout's seat_data lists its seats,
+ * a seat the map shows but the list lacks does not exist on this aircraft (an airline grid
+ * can print a full row where a partial row is fitted), so it is left out and named. A map row
+ * the list has no entry for means the list is for another layout: nothing is left out.
+ */
+function onLayout(map: CheckedSeatMap, rows: RowData): { seats: CheckedSeat[]; note?: string } {
+  if (!rows.seats) return { seats: map.seats };
+  const listed = rows.seats;
+  const unknownRows = [...new Set(map.seats.map((s) => s.row))].filter((r) => !listed.has(r)).sort((a, b) => a - b);
+  if (unknownRows.length) {
+    return { seats: map.seats, note: `seat_data ${rows.key} has no row ${unknownRows.join(", ")}: its seat list was not used` };
+  }
+  const absent = map.seats.filter((s) => !listed.get(s.row)!.includes(s.letter));
+  if (!absent.length) return { seats: map.seats };
+  const byRow = new Map<number, string>();
+  for (const s of absent) byRow.set(s.row, (byRow.get(s.row) ?? "") + s.letter);
+  const named = [...byRow].sort((a, b) => a[0] - b[0]).map(([r, l]) => `${r}${[...l].sort().join("")}`);
+  return {
+    seats: map.seats.filter((s) => !absent.includes(s)),
+    note: `not on layout ${rows.key} per seat_data, left out: ${named.join(" ")}`,
   };
 }
 
@@ -204,7 +255,9 @@ function toSitable(cfg: Config, m: MapRows, s: CheckedSeat, openMiddleAdjacent: 
         : ("unknown" as const),
     extraLegroom: m.pageLegroom
       ? s.extraLegroom === true
-      : rows.extraLegroomRowsKnown
+      : rows.extraLegroomSeats
+        ? rows.extraLegroomSeats.has(s.id)
+        : rows.extraLegroomRowsKnown
         ? rows.extraLegroomRows.includes(s.row)
         : ("unknown" as const),
     bulkhead: rows.bulkheadRows.includes(s.row),
@@ -221,8 +274,10 @@ function middleNeighbourOpen(seat: CheckedSeat, byId: Map<string, CheckedSeat>):
 }
 
 /** Every available or blocked seat on the map, laddered. Occupied seats are counted, not listed. */
-export function legSeatReality(cfg: Config, map: CheckedSeatMap): LegSeatReality {
-  const req = map.request;
+export function legSeatReality(cfg: Config, full: CheckedSeatMap): LegSeatReality {
+  const req = full.request;
+  const fit = onLayout(full, rowDataFor(cfg, req.airline, full.aircraftCode, full.layout));
+  const map: CheckedSeatMap = { ...full, seats: fit.seats };
   const m = mapRows(cfg, map);
   const want = prefs(cfg).wantOpenMiddle;
   const byId = new Map(map.seats.map((s) => [s.id, s]));
@@ -232,7 +287,7 @@ export function legSeatReality(cfg: Config, map: CheckedSeatMap): LegSeatReality
   const from = (page: boolean, known: boolean) => (page ? "page" : known ? `seat_data ${m.rows.key}` : undefined);
   const exitFrom = from(m.pageExit, m.rows.exitRowsKnown);
   const legroomFrom = from(m.pageLegroom, m.rows.extraLegroomRowsKnown);
-  const notes = disagreements(map, m);
+  const notes = [...(fit.note ? [fit.note] : []), ...disagreements(map, m)];
   return {
     leg: `${req.airline} ${req.flightNumber} ${req.origin}-${req.destination}`,
     aircraft: map.aircraftName,
@@ -254,9 +309,10 @@ export function legSeatReality(cfg: Config, map: CheckedSeatMap): LegSeatReality
  *  so it is looked up directly. -1 when it is off the ladder or not on this map. */
 export function tierForSeatId(cfg: Config, map: CheckedSeatMap, seatId: string): number {
   const want = seatId.trim().toUpperCase();
-  const s = map.seats.find((x) => x.id === want);
+  const fitted: CheckedSeatMap = { ...map, seats: onLayout(map, rowDataFor(cfg, map.request.airline, map.aircraftCode, map.layout)).seats };
+  const s = fitted.seats.find((x) => x.id === want);
   if (!s) return -1;
-  return toSitable(cfg, mapRows(cfg, map), s, false).tier;
+  return toSitable(cfg, mapRows(cfg, fitted), s, false).tier;
 }
 
 /** Ladder rung first; bulkhead first inside a rung when you prefer it; then an open middle beside you. */

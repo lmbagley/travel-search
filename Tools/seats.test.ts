@@ -388,3 +388,62 @@ describe("exit seats: window to the first aisle inboard (14 CFR 121.585)", () =>
     expect(exitSeats(r, 20)).toBe("ABCJKL");
   });
 });
+
+describe("seat lists: the seats a layout has", () => {
+  // Made-up 3-3-3 rows 30 and 31; the source prints every row full, as an airline grid can.
+  const AISLE = new Set(["C", "D", "F", "J"]);
+  const pos = (l: string) => (AISLE.has(l) ? "aisle" : l === "A" || l === "L" ? "window" : "middle");
+  const grid = (states: Record<string, string> = {}, layout = "W9-1") =>
+    checkSeatMap(
+      {
+        request: REQ,
+        aircraftName: "Test wide",
+        aircraftCode: "W9",
+        layout,
+        seats: [30, 31].flatMap((r) =>
+          [..."ABCDEFJKL"].map((l) => ({ id: `${r}${l}`, state: states[`${r}${l}`] ?? "occupied", position: pos(l) })),
+        ),
+      } as never,
+      REQ,
+      "test",
+    );
+  const withList = (entry: Record<string, unknown>): Config => ({ ...cfg, seat_data: { UA: { "W9-1": entry } } });
+
+  test("a seat the list lacks is not counted, not ranked, and is named", () => {
+    const c = withList({ seats: { 30: "ABCDEFJKL", 31: "ABCJKL" }, exit_rows: [31] });
+    const r = legSeatReality(c, grid({ "31D": "available", "31A": "available" }));
+    expect(r.open + r.occupied + r.blocked).toBe(15);
+    expect(r.open).toBe(1);
+    expect(r.sitable.map((s) => s.id)).toEqual(["31A"]);
+    expect(r.notes).toContain("not on layout W9-1 per seat_data, left out: 31DEF");
+  });
+
+  test("a list with no entry for a row the map shows is not used, and says so", () => {
+    const c = withList({ seats: { 30: "ABCJKL" } });
+    const r = legSeatReality(c, grid());
+    expect(r.occupied).toBe(18);
+    expect(r.notes?.[0]).toBe("seat_data W9-1 has no row 31: its seat list was not used");
+  });
+
+  test("a malformed list is no list: nothing is left out", () => {
+    const r = legSeatReality(withList({ seats: { 30: "AB C" } }), grid());
+    expect(r.occupied).toBe(18);
+    expect(r.notes).toBeUndefined();
+  });
+
+  test("your own seat on a row the layout lacks has no rung", () => {
+    const c = withList({ seats: { 30: "ABCDEFJKL", 31: "ABCJKL" }, exit_rows: [31] });
+    expect(tierForSeatId(c, grid(), "31E")).toBe(-1);
+    expect(tierForSeatId(c, grid(), "31C")).toBe(0);
+  });
+
+  test("extra_legroom_seats beats extra_legroom_rows, seat by seat", () => {
+    const c = withList({ extra_legroom_seats: ["30A", "30B", "30C"], extra_legroom_rows: [31] });
+    const r = legSeatReality(c, grid({ "30A": "available", "30D": "available", "31A": "available" }));
+    const leg = (id: string) => r.sitable.find((s) => s.id === id)!.extraLegroom;
+    expect(leg("30A")).toBe(true);
+    expect(leg("30D")).toBe(false);
+    expect(leg("31A")).toBe(false);
+    expect(r.extraLegroomFrom).toBe("seat_data W9-1");
+  });
+});

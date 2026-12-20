@@ -77,7 +77,8 @@ Everything about you lives in one file outside the repo:
 | `sources.schedule.driver_cmd` | Your browser CLI |
 | `sources.award.api_key` | Where your seats.aero key lives (a reference, never the key) |
 | `seating.preference_order` | Your seat ladder, best rung first |
-| `seat_data` | Exit, extra-legroom and bulkhead rows per airline and cabin layout or aircraft code, from a source you can cite; a seat map that marks them itself wins |
+| `seat_data` | Exit, extra-legroom and bulkhead rows per airline and cabin layout or aircraft code, from a source you can cite; a seat map that marks them itself wins. An entry can also list the seats a layout has (`seats`) and extra-legroom seats one by one (`extra_legroom_seats`) |
+| `seat_data_files` | More `seat_data` kept in separate files, merged in; `seat_data` itself wins |
 | `sources.seatmap` | Your seat-map plug-in |
 | `monitor` | Flights to watch, the seat you hold, and a reference to your Discord webhook |
 
