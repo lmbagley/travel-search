@@ -334,7 +334,7 @@ export function noAcceptableSeat(seats: SitableSeat[]): boolean {
 }
 
 /** Short seat token for tables: `12C*` exit, `^` extra legroom, `b` bulkhead, `+` open middle,
- *  `(blo)` blocked and NOT bookable, `~` off the ladder. */
+ *  `(blo)` blocked (held: not counted as bookable, and never called unpickable), `~` off the ladder. */
 export function seatToken(s: SitableSeat): string {
   return (
     `${s.id}${s.exitRow === true ? "*" : s.extraLegroom === true ? "^" : ""}${s.bulkhead ? "b" : ""}` +
@@ -343,5 +343,5 @@ export function seatToken(s: SitableSeat): string {
 }
 
 export const SEAT_LEGEND =
-  "legend: * exit row  ^ extra legroom  b bulkhead  + adjacent middle open  (blo) blocked — NOT bookable  ~ off your ladder\n" +
+  "legend: * exit row  ^ extra legroom  b bulkhead  + adjacent middle open  (blo) blocked: held, not counted as bookable (may open to you on the airline site)  ~ off your ladder\n" +
   "        (exit and extra-legroom seats come from the seat map when it marks them, else seat_data in your config; never guessed)";
