@@ -67,14 +67,29 @@ seating:
   # The tool reports aircraft type and NEVER guesses row numbers or occupancy.
   never_guess_rows: true
 
-# Which rows are exit rows, extra-legroom rows and bulkheads, per airline and aircraft
-# code (the code your seat-map source prints). This is DATA you fill from a source you
-# can cite (a seat-map site, the airline's own seat page) and check by eye. Nothing is
-# guessed: an aircraft with no entry shows "exit rows UNKNOWN" and no seat climbs your
-# ladder on it. The rows below are EXAMPLES, not real data.
+# Which rows are exit rows, extra-legroom rows and bulkheads, per airline, keyed by the
+# cabin layout your seat-map source names (when it names one) or by the aircraft code it
+# prints. One code can cover layouts that number their rows differently, so a layout
+# entry is used whenever the map names that layout, and is never mixed with the code
+# entry. When the seat map itself marks exit or extra-legroom seats, the map wins and the
+# seat line names any row where this data disagrees. This is DATA you fill from a source
+# you can cite (a seat-map site, the airline's own seat page) and check by eye. Nothing is
+# guessed: with no entry and no marks, a leg shows "exit rows UNKNOWN" and no seat climbs
+# your ladder on it. The rows below are EXAMPLES, not real data.
 seat_data:
   UA:
     "739": { exit_rows: [20, 21], extra_legroom_rows: [7, 8, 9, 20, 21], bulkhead_rows: [7], source: "EXAMPLE — replace" }
+    "73X-1": { exit_rows: [20, 21], extra_legroom_rows: [7, 8, 20, 21], source: "EXAMPLE layout entry — replace" }
+# An entry may also list:
+#   seats: { 30: ABCDEF, 31: ABCDEF }   every seat the layout has, row by row. A seat the map
+#       shows that the list lacks does not exist on this aircraft (a grid can print a full row
+#       where a partial row is fitted): it is left out of the counts and named on the seat line.
+#       A map row the list has no entry for means the list is for another layout; it is not used.
+#   extra_legroom_seats: [7A, 7B, 7C]   extra legroom seat by seat; beats extra_legroom_rows.
+#
+# More seat_data can live in separate files of the same shape (airline -> layout or code ->
+# entry), merged field by field. What you write under seat_data above wins.
+# seat_data_files: [~/.config/travel-search/seat_data.more.yaml]
 
 # Time zones for all 7,918 airports with an IATA code are built in (Tools/data/airport-tz.json).
 # List an airport here only to correct or add one; an airport with no zone anywhere is

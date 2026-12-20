@@ -108,8 +108,10 @@ export interface Config {
   };
   sources: Record<string, Record<string, unknown>>;
   output?: Record<string, unknown>;
-  /** Per airline, per aircraft code: { exit_rows, extra_legroom_rows, bulkhead_rows, source }. */
+  /** Per airline, per layout or aircraft code: { exit_rows, extra_legroom_rows, bulkhead_rows, seats, extra_legroom_seats, source }. */
   seat_data?: Record<string, Record<string, Record<string, unknown>>>;
+  /** More `seat_data`, in files merged in field by field; the config's own fields win. */
+  seat_data_files?: string[];
   /** IATA airport -> IANA time zone, for trip lengths and connections across zones. */
   airport_tz?: Record<string, string>;
   upgrade_estimate?: unknown;

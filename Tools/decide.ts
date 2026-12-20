@@ -169,7 +169,7 @@ export async function decide(
     // cap after availability was already read must not throw that work away, and must
     // never fetch past the cap; the cut is named below, so the run still exits incomplete.
     const topN = opts.topN ?? sm.topN;
-    type Leg = { airline: string; flightNumber: string; origin: string; destination: string; date: string };
+    type Leg = { airline: string; flightNumber: string; origin: string; destination: string; date: string; operatingAirline?: string };
     const legs = new Map<string, Leg>();
     const chosen: typeof eligible = [];
     let capped = false;
@@ -177,7 +177,8 @@ export async function decide(
       const mine = new Map<string, Leg>();
       for (const s of x.c.avail.segments) {
         if (s.flightNumber !== "?" && !legs.has(legKey(s))) {
-          mine.set(legKey(s), { airline: s.airline, flightNumber: s.flightNumber, origin: s.origin, destination: s.destination, date: s.departDate });
+          const op = s.operatingAirline && s.operatingAirline !== s.airline ? { operatingAirline: s.operatingAirline } : {};
+          mine.set(legKey(s), { airline: s.airline, flightNumber: s.flightNumber, origin: s.origin, destination: s.destination, date: s.departDate, ...op });
         }
       }
       if ((legs.size + mine.size) * sm.cabins.length > sm.maxFetches) {
@@ -197,10 +198,16 @@ export async function decide(
         error: `seats fetched for the top ${chosen.length} of ${eligible.length} eligible itineraries (${why}); the rest show NO seat line because they were not fetched, not because they are full`,
       });
     }
-    for (const [k, leg] of legs) {
+    for (const [k, { operatingAirline, ...leg }] of legs) {
       for (const cabin of sm.cabins) {
         const req = { ...leg, cabin };
         try {
+          // A codeshare is mapped under the operating airline's own flight number; under this one
+          // a source shows nothing, or a restricted view with every seat occupied (seen live
+          // on codeshares flown by three different airlines).
+          if (operatingAirline) {
+            throw new Error(`operated by ${operatingAirline}: seat maps are read under ${operatingAirline}'s own flight number, not this codeshare; run seats with it`);
+          }
           legReality.set(`${k}|${cabin}`, legSeatReality(cfg, checkSeatMap(await provider.seatMap(req), req, provider.name)));
         } catch (e) {
           legReality.set(`${k}|${cabin}`, {
@@ -369,10 +376,11 @@ export function renderSeatLine(sr: LegSeatReality, economyCabin = "Y"): string {
   const ladderBlocked = sr.sitable.filter((s) => s.tier >= 0 && !s.bookable).length;
   const none = sr.cabin === economyCabin && noAcceptableSeat(sr.sitable);
   return (
-    `  seats  ${sr.leg} ${sr.cabin} (${sr.aircraft}): ${sr.open} open / ${sr.occupied} occ / ${sr.blocked} blk` +
+    `  seats  ${sr.leg} ${sr.cabin} (${sr.aircraft}${sr.layout ? `, layout ${sr.layout}` : ""}): ${sr.open} open / ${sr.occupied} occ / ${sr.blocked} blk` +
     ` | ladder: ${ladderOpen} open${ladderBlocked ? ` (+${ladderBlocked} blocked)` : ""}` +
     `${sr.exitRowsKnown ? "" : " | exit rows UNKNOWN"}${sr.extraLegroomRowsKnown ? "" : " | extra-legroom rows UNKNOWN"}` +
     ` | best: ${top || "none sit-able"}` +
+    (sr.notes?.length ? ` | ⚠ ${sr.notes.join("; ")}` : "") +
     (none ? `  ⚠ NO ACCEPTABLE SEAT — nothing on your ladder is open${ladderBlocked ? ` (${ladderBlocked} ladder seat${ladderBlocked > 1 ? "s" : ""} blocked)` : ""}` : "")
   );
 }

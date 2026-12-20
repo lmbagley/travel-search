@@ -12,7 +12,8 @@ facts stay UNKNOWN; say so rather than filling them in.
 
 The first line is the verdict: open / occupied / blocked counts, how many seats on the
 user's ladder are open, and `⚠ NO ACCEPTABLE SEAT` when none is. Then the best seats with
-their rung. Read the legend: `(blo)` is **blocked and not bookable**, never an option.
+their rung. Read the legend: `(blo)` is **blocked: held by the airline**, never called bookable; it may open to the
+user on the airline's own site, which is the only place that can tell.
 
 ## The whole decision
 
@@ -23,8 +24,10 @@ itineraries, and an upgrade estimate. Then **SOURCE FAILURES**: everything that 
 missing or cut short. Exit 4 means that list is not empty; quote it.
 
 - A row with no seat line was **not fetched** (past `top_n`), not full.
-- `exit rows UNKNOWN` means `seat_data` has no entry for that aircraft. Offer to add one
-  from a source the user can cite; never infer rows from the map.
+- `exit rows UNKNOWN` means the seat map did not mark exit rows and `seat_data` has no
+  entry for that layout or aircraft code. Offer to add one, keyed by the layout the seat
+  line names when it names one, from a source the user can cite; never infer rows from
+  the map.
 - If the plug-in offers no availability, flights come from Google Flights, which prints no
   flight numbers, so `decide` cannot fetch seats; use `seats` on a specific flight instead.
 

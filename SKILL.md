@@ -45,9 +45,15 @@ connects in 35 minutes. The tool is built to say so.
   this session.** Never fill one in from memory.
 - **Seat facts come only from a seat-map plug-in read this session.** Without one, report
   the aircraft type and say seat maps were not checked. "I could not check" and "there is
-  no exit row" are different sentences. Exit and extra-legroom rows come from `seat_data`
-  in the config; when it says UNKNOWN, say UNKNOWN.
-- **A blocked seat is not an option.** Never present one as bookable, for any status.
+  no exit row" are different sentences. Exit and extra-legroom seats come from the seat map
+  when it marks them, else from `seat_data` in the config; when it says UNKNOWN, say UNKNOWN.
+  A `⚠` on a seat line means the map and `seat_data` disagree: the map was used; offer to
+  correct `seat_data`. "not on layout … left out" means the map listed seats the layout
+  does not have; they are not counted, so never report them as occupied.
+- **A blocked seat is held, not open.** Never present one as bookable; say it may open to
+  the user on the airline's own site, which is the only place that can tell.
+- **Exit seats run from the window to the first aisle.** On a twin-aisle exit row the
+  centre section is not an exit seat (14 CFR 121.585(a)).
 - **Completeness before ranking.** Exit code 4 means the data is incomplete (Google showed
   fewer rows than it said it found; seats.aero had more pages). Say so; do not present a
   partial set as the answer.

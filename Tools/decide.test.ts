@@ -124,6 +124,23 @@ describe("decide, end to end against a fake plug-in", () => {
     expect(line).toContain("source said: try again later");
   });
 
+  test("a codeshare leg reads no seat map and names the airline whose number to use (live 2026-12-19)", async () => {
+    const seen: SeatMapRequest[] = [];
+    const p = fakeProvider(seen);
+    const coded: AvailItinerary = { segments: [{ ...NONSTOP.segments[0]!, flightNumber: "7001", operatingAirline: "NH" }] };
+    p.availability = async () => ({ itineraries: [coded], complete: true });
+    const res = await decide(cfg, browser, p, "ORD", "SFO", "2027-03-10", { airlines: ["UA"], seatmaps: true });
+    expect(seen).toHaveLength(0);
+    const line = renderDecision(res).split("\n").find((l) => l.includes("seats  UA 7001"));
+    expect(line).toContain("UNAVAILABLE — operated by NH");
+  });
+
+  test("an operating airline that is not a two-character code is refused", async () => {
+    const p = fakeProvider();
+    p.availability = async () => ({ itineraries: [{ segments: [{ ...NONSTOP.segments[0]!, operatingAirline: "All Nippon" }] }], complete: true });
+    await expect(decide(cfg, browser, p, "ORD", "SFO", "2027-03-10", { airlines: ["UA"], seatmaps: false })).rejects.toThrow(/operatingAirline/);
+  });
+
   test("bad availability from a provider is refused before ranking", async () => {
     const p = fakeProvider();
     p.availability = async () => ({ itineraries: [{ segments: [{ ...NONSTOP.segments[0]!, departTime: "8:00 AM" }] }], complete: true });
@@ -188,6 +205,13 @@ describe("a seat's state is never hidden", () => {
     const line = renderSeatLine({ ...leg([]), error: "logged out of the source" });
     expect(line).toContain("UNAVAILABLE — logged out of the source");
     expect(line).not.toContain("open /");
+  });
+
+  test("the seat line names the cabin layout and any page/seat_data disagreement", () => {
+    const line = renderSeatLine({ ...leg([]), layout: "73X-1", notes: ["page marks exit row 23 that seat_data 739 does not list"] });
+    expect(line).toContain("(Boeing 737-900, layout 73X-1)");
+    expect(line).toContain("⚠ page marks exit row 23 that seat_data 739 does not list");
+    expect(renderSeatLine(leg([]))).not.toContain("layout");
   });
 
   test("a missing price prints n/a, never a number", () => {

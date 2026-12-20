@@ -220,3 +220,230 @@ describe("the ladder", () => {
     expect(rankSitable(cfg, [])).toEqual([]);
   });
 });
+
+// ── travel-search 1.4.0: facts the seat map states itself, and cabin layouts ──
+
+/** A made-up 3-3 map where the source marks some rows' seats as exit rows. */
+function factMap(opts: { rows: number[]; exit?: number[]; legroom?: number[]; facts?: string[]; layout?: string; code?: string }) {
+  const seats = opts.rows.flatMap((r) =>
+    [..."ABCDEF"].map((l) => ({
+      id: `${r}${l}`,
+      state: "available",
+      x: X[l]!,
+      ...(opts.facts?.includes("exitRow") ? { exitRow: (opts.exit ?? []).includes(r) } : {}),
+      ...(opts.facts?.includes("extraLegroom") ? { extraLegroom: (opts.legroom ?? []).includes(r) } : {}),
+    })),
+  );
+  return checkSeatMap(
+    { request: REQ, aircraftName: "Test 1", aircraftCode: opts.code ?? "739", seats, ...(opts.facts ? { facts: opts.facts } : {}), ...(opts.layout ? { layout: opts.layout } : {}) } as never,
+    REQ,
+    "test",
+  );
+}
+
+describe("seat facts: what a seat map may state", () => {
+  test("a map without layout or facts checks exactly as before", () => {
+    const m = factMap({ rows: [20] });
+    expect(m.facts).toEqual([]);
+    expect(m.layout).toBeUndefined();
+    expect(m.seats[0]!.exitRow).toBeUndefined();
+  });
+
+  test("a listed fact is true or false on every seat; absent means false", () => {
+    const raw = { request: REQ, aircraftName: "x", aircraftCode: "x", facts: ["exitRow"], seats: [{ id: "20A", state: "available", x: 1, exitRow: true }, { id: "21A", state: "available", x: 1 }] };
+    const m = checkSeatMap(raw as never, REQ, "t");
+    expect(m.seats.map((s) => s.exitRow)).toEqual([true, false]);
+  });
+
+  test("a seat fact the map does not list in facts is refused", () => {
+    const raw = { request: REQ, aircraftName: "x", aircraftCode: "x", seats: [{ id: "20A", state: "available", x: 1, exitRow: true }] };
+    expect(() => checkSeatMap(raw as never, REQ, "t")).toThrow(/does not list "exitRow" in facts/);
+  });
+
+  test("a non-boolean fact, an unknown fact name or a malformed layout is refused", () => {
+    const base = { request: REQ, aircraftName: "x", aircraftCode: "x" };
+    expect(() => checkSeatMap({ ...base, facts: ["exitRow"], seats: [{ id: "20A", state: "available", x: 1, exitRow: "yes" }] } as never, REQ, "t")).toThrow(/must be true or false/);
+    expect(() => checkSeatMap({ ...base, facts: ["wing"], seats: [{ id: "20A", state: "available", x: 1 }] } as never, REQ, "t")).toThrow(/allowed: exitRow, extraLegroom/);
+    for (const layout of ["", "73 8", "a/b", 7]) {
+      expect(() => checkSeatMap({ ...base, layout, seats: [{ id: "20A", state: "available", x: 1 }] } as never, REQ, "t")).toThrow(/layout/);
+    }
+    expect(checkSeatMap({ ...base, layout: "738-1", seats: [{ id: "20A", state: "available", x: 1 }] } as never, REQ, "t").layout).toBe("738-1");
+  });
+});
+
+describe("row facts: page, then seat_data by layout, then by code", () => {
+  const c: Config = {
+    ...cfg,
+    seat_data: {
+      UA: {
+        "739": { exit_rows: [20, 21], extra_legroom_rows: [7, 8] },
+        "73X-1": { exit_rows: [30, 31], extra_legroom_rows: [9] },
+      },
+    },
+  };
+  const exitIds = (r: ReturnType<typeof legSeatReality>) => [...new Set(r.sitable.filter((s) => s.exitRow === true).map((s) => Number(s.id.slice(0, -1))))].sort((a, b) => a - b);
+
+  test("the page's own exit marks win and say so", () => {
+    const r = legSeatReality(c, factMap({ rows: [20, 21, 22, 23], facts: ["exitRow"], exit: [22, 23] }));
+    expect(exitIds(r)).toEqual([22, 23]);
+    expect(r.exitRowsFrom).toBe("page");
+    expect(r.extraLegroomFrom).toBe("seat_data 739"); // not stated by the page: falls back
+  });
+
+  test("a layout entry beats the aircraft-code entry, and is never mixed with it", () => {
+    const r = legSeatReality(c, factMap({ rows: [20, 30], layout: "73X-1" }));
+    expect(exitIds(r)).toEqual([30]);
+    expect(r.exitRowsFrom).toBe("seat_data 73X-1");
+    expect(r.layout).toBe("73X-1");
+  });
+
+  test("a layout with no entry falls back to the aircraft code", () => {
+    const r = legSeatReality(c, factMap({ rows: [20, 30], layout: "73Y-2" }));
+    expect(exitIds(r)).toEqual([20]);
+    expect(r.exitRowsFrom).toBe("seat_data 739");
+  });
+
+  test("nothing from page or seat_data reads UNKNOWN and promotes no seat", () => {
+    const r = legSeatReality(c, factMap({ rows: [20], code: "320" }));
+    expect(r.exitRowsKnown).toBe(false);
+    expect(r.exitRowsFrom).toBeUndefined();
+    expect(r.sitable.every((s) => s.exitRow === "unknown" && s.tier === -1)).toBe(true);
+  });
+
+  test("a page that marks no exit row on this map is known, not unknown", () => {
+    const r = legSeatReality(c, factMap({ rows: [1, 2], code: "320", facts: ["exitRow"] }));
+    expect(r.exitRowsKnown).toBe(true);
+    expect(r.sitable.every((s) => s.exitRow === false)).toBe(true);
+  });
+
+  test("page and seat_data disagreeing names the rows, on rows this map shows only", () => {
+    const r = legSeatReality(c, factMap({ rows: [20, 21, 23], facts: ["exitRow"], exit: [21, 23] }));
+    expect(r.notes).toEqual([
+      "page marks exit row 23 that seat_data 739 does not list",
+      "seat_data 739 lists exit row 20 that the page does not mark",
+    ]);
+    expect(exitIds(r)).toEqual([21, 23]); // the page wins
+    expect(legSeatReality(c, factMap({ rows: [20, 21], facts: ["exitRow"], exit: [20, 21] })).notes).toBeUndefined();
+  });
+
+  test("page facts feed the ladder: an exit-row aisle seat is rung 1", () => {
+    const r = legSeatReality(c, factMap({ rows: [40, 41], code: "320", facts: ["exitRow"], exit: [41] }));
+    expect(r.sitable[0]!.id).toBe("41C");
+    expect(r.sitable[0]!.tier).toBe(0);
+  });
+
+  test("your own seat's rung uses the page's facts too", () => {
+    const m = factMap({ rows: [40, 41], code: "320", facts: ["exitRow"], exit: [41] });
+    expect(tierForSeatId(c, m, "41D")).toBe(0);
+    expect(tierForSeatId(c, m, "40D")).toBe(-1);
+  });
+});
+
+describe("exit seats: window to the first aisle inboard (14 CFR 121.585)", () => {
+  // Made-up twin-aisle rows, drawn: 3-4-3 is A B C | D E F G | J K L, and a 3-3-3 row
+  // whose centre seats are listed by the source although nothing is drawn there.
+  // Positions are given, as a seat-map plug-in gives them: the core derives only one aisle from x.
+  const AISLE = new Set(["C", "D", "G", "J"]);
+  const WINDOW = new Set(["A", "L"]);
+  const pos = (l: string) => (AISLE.has(l) ? "aisle" : WINDOW.has(l) ? "window" : "middle");
+  const wide = (letters: string, exit: number[], facts = true) =>
+    checkSeatMap(
+      {
+        request: REQ,
+        aircraftName: "Test wide",
+        aircraftCode: "W1",
+        ...(facts ? { facts: ["exitRow"] } : {}),
+        seats: [20, 21].flatMap((r) =>
+          [...letters].map((l) => ({ id: `${r}${l}`, state: "available", position: pos(l), ...(facts ? { exitRow: exit.includes(r) } : {}) })),
+        ),
+      } as never,
+      REQ,
+      "test",
+    );
+  const exitSeats = (r: ReturnType<typeof legSeatReality>, row: number) =>
+    r.sitable.filter((s) => s.exitRow === true && s.id.startsWith(String(row))).map((s) => s.id.slice(-1)).sort().join("");
+
+  test("on a 3-4-3 exit row the centre section is not an exit seat", () => {
+    const r = legSeatReality(cfg, wide("ABCDEFGJKL", [20]));
+    expect(exitSeats(r, 20)).toBe("ABCJKL");
+    expect(exitSeats(r, 21)).toBe("");
+    expect(r.sitable.find((s) => s.id === "20D")!.tier).toBe(-1); // a centre aisle seat climbs no exit rung
+    expect(r.sitable.find((s) => s.id === "20C")!.tier).toBe(0);
+  });
+
+  test("seat_data exit rows follow the same rule", () => {
+    const c: Config = { ...cfg, seat_data: { UA: { W1: { exit_rows: [21] } } } };
+    const r = legSeatReality(c, wide("ABCDEFGJKL", [], false));
+    expect(r.exitRowsFrom).toBe("seat_data W1");
+    expect(exitSeats(r, 21)).toBe("ABCJKL");
+  });
+
+  test("a single-aisle exit row stays whole", () => {
+    const r = legSeatReality(cfg, factMap({ rows: [20], facts: ["exitRow"], exit: [20] }));
+    expect(exitSeats(r, 20)).toBe("ABCDEF");
+  });
+
+  test("a row with no centre seats keeps both sides as exit seats", () => {
+    const r = legSeatReality(cfg, wide("ABCJKL", [20]));
+    expect(exitSeats(r, 20)).toBe("ABCJKL");
+  });
+});
+
+describe("seat lists: the seats a layout has", () => {
+  // Made-up 3-3-3 rows 30 and 31; the source prints every row full, as an airline grid can.
+  const AISLE = new Set(["C", "D", "F", "J"]);
+  const pos = (l: string) => (AISLE.has(l) ? "aisle" : l === "A" || l === "L" ? "window" : "middle");
+  const grid = (states: Record<string, string> = {}, layout = "W9-1") =>
+    checkSeatMap(
+      {
+        request: REQ,
+        aircraftName: "Test wide",
+        aircraftCode: "W9",
+        layout,
+        seats: [30, 31].flatMap((r) =>
+          [..."ABCDEFJKL"].map((l) => ({ id: `${r}${l}`, state: states[`${r}${l}`] ?? "occupied", position: pos(l) })),
+        ),
+      } as never,
+      REQ,
+      "test",
+    );
+  const withList = (entry: Record<string, unknown>): Config => ({ ...cfg, seat_data: { UA: { "W9-1": entry } } });
+
+  test("a seat the list lacks is not counted, not ranked, and is named", () => {
+    const c = withList({ seats: { 30: "ABCDEFJKL", 31: "ABCJKL" }, exit_rows: [31] });
+    const r = legSeatReality(c, grid({ "31D": "available", "31A": "available" }));
+    expect(r.open + r.occupied + r.blocked).toBe(15);
+    expect(r.open).toBe(1);
+    expect(r.sitable.map((s) => s.id)).toEqual(["31A"]);
+    expect(r.notes).toContain("not on layout W9-1 per seat_data, left out: 31DEF");
+  });
+
+  test("a list with no entry for a row the map shows is not used, and says so", () => {
+    const c = withList({ seats: { 30: "ABCJKL" } });
+    const r = legSeatReality(c, grid());
+    expect(r.occupied).toBe(18);
+    expect(r.notes?.[0]).toBe("seat_data W9-1 has no row 31: its seat list was not used");
+  });
+
+  test("a malformed list is no list: nothing is left out", () => {
+    const r = legSeatReality(withList({ seats: { 30: "AB C" } }), grid());
+    expect(r.occupied).toBe(18);
+    expect(r.notes).toBeUndefined();
+  });
+
+  test("your own seat on a row the layout lacks has no rung", () => {
+    const c = withList({ seats: { 30: "ABCDEFJKL", 31: "ABCJKL" }, exit_rows: [31] });
+    expect(tierForSeatId(c, grid(), "31E")).toBe(-1);
+    expect(tierForSeatId(c, grid(), "31C")).toBe(0);
+  });
+
+  test("extra_legroom_seats beats extra_legroom_rows, seat by seat", () => {
+    const c = withList({ extra_legroom_seats: ["30A", "30B", "30C"], extra_legroom_rows: [31] });
+    const r = legSeatReality(c, grid({ "30A": "available", "30D": "available", "31A": "available" }));
+    const leg = (id: string) => r.sitable.find((s) => s.id === id)!.extraLegroom;
+    expect(leg("30A")).toBe(true);
+    expect(leg("30D")).toBe(false);
+    expect(leg("31A")).toBe(false);
+    expect(r.extraLegroomFrom).toBe("seat_data W9-1");
+  });
+});
