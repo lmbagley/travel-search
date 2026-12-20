@@ -338,3 +338,53 @@ describe("row facts: page, then seat_data by layout, then by code", () => {
     expect(tierForSeatId(c, m, "40D")).toBe(-1);
   });
 });
+
+describe("exit seats: window to the first aisle inboard (14 CFR 121.585)", () => {
+  // Made-up twin-aisle rows, drawn: 3-4-3 is A B C | D E F G | J K L, and a 3-3-3 row
+  // whose centre seats are listed by the source although nothing is drawn there.
+  // Positions are given, as a seat-map plug-in gives them: the core derives only one aisle from x.
+  const AISLE = new Set(["C", "D", "G", "J"]);
+  const WINDOW = new Set(["A", "L"]);
+  const pos = (l: string) => (AISLE.has(l) ? "aisle" : WINDOW.has(l) ? "window" : "middle");
+  const wide = (letters: string, exit: number[], facts = true) =>
+    checkSeatMap(
+      {
+        request: REQ,
+        aircraftName: "Test wide",
+        aircraftCode: "W1",
+        ...(facts ? { facts: ["exitRow"] } : {}),
+        seats: [20, 21].flatMap((r) =>
+          [...letters].map((l) => ({ id: `${r}${l}`, state: "available", position: pos(l), ...(facts ? { exitRow: exit.includes(r) } : {}) })),
+        ),
+      } as never,
+      REQ,
+      "test",
+    );
+  const exitSeats = (r: ReturnType<typeof legSeatReality>, row: number) =>
+    r.sitable.filter((s) => s.exitRow === true && s.id.startsWith(String(row))).map((s) => s.id.slice(-1)).sort().join("");
+
+  test("on a 3-4-3 exit row the centre section is not an exit seat", () => {
+    const r = legSeatReality(cfg, wide("ABCDEFGJKL", [20]));
+    expect(exitSeats(r, 20)).toBe("ABCJKL");
+    expect(exitSeats(r, 21)).toBe("");
+    expect(r.sitable.find((s) => s.id === "20D")!.tier).toBe(-1); // a centre aisle seat climbs no exit rung
+    expect(r.sitable.find((s) => s.id === "20C")!.tier).toBe(0);
+  });
+
+  test("seat_data exit rows follow the same rule", () => {
+    const c: Config = { ...cfg, seat_data: { UA: { W1: { exit_rows: [21] } } } };
+    const r = legSeatReality(c, wide("ABCDEFGJKL", [], false));
+    expect(r.exitRowsFrom).toBe("seat_data W1");
+    expect(exitSeats(r, 21)).toBe("ABCJKL");
+  });
+
+  test("a single-aisle exit row stays whole", () => {
+    const r = legSeatReality(cfg, factMap({ rows: [20], facts: ["exitRow"], exit: [20] }));
+    expect(exitSeats(r, 20)).toBe("ABCDEF");
+  });
+
+  test("a row with no centre seats keeps both sides as exit seats", () => {
+    const r = legSeatReality(cfg, wide("ABCJKL", [20]));
+    expect(exitSeats(r, 20)).toBe("ABCJKL");
+  });
+});

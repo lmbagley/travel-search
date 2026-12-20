@@ -69,8 +69,13 @@ seat with an unknown state is never guessed into one of the three.
   changes anything.
 - **Facts come from the page.** Send `exitRow` or `extraLegroom` only when the source
   marks them. Never infer them from row numbers, seat pitch or another flight.
-- **Blocked means blocked.** Report what the source shows. travel-search treats `blocked`
-  as never bookable, for everyone.
+- **Blocked means held.** Report what the source shows. A held seat may or may not be
+  open to a given traveller (it depends on the airline and why it is held, which maps do
+  not say), so travel-search lists `blocked` seats but never counts them as bookable.
+- **Mark exit rows by row.** travel-search applies the FAA definition of an exit seat
+  (14 CFR 121.585(a)): from each window to the first aisle inboard. On a twin-aisle row
+  the centre section is not an exit seat, so send `exitRow` on every seat of the row and
+  give each seat its `position`; the core keeps only the outboard seats.
 - **Say "logged out" separately.** If your source needs a login, make `check()` return
   `status: "logged-out"` so `doctor` tells the user what to do.
 - **Respect the source's terms.** Some seat-map services forbid automated access. That is

@@ -12,7 +12,8 @@ facts stay UNKNOWN; say so rather than filling them in.
 
 The first line is the verdict: open / occupied / blocked counts, how many seats on the
 user's ladder are open, and `⚠ NO ACCEPTABLE SEAT` when none is. Then the best seats with
-their rung. Read the legend: `(blo)` is **blocked and not bookable**, never an option.
+their rung. Read the legend: `(blo)` is **blocked: held by the airline**, never called bookable; it may open to the
+user on the airline's own site, which is the only place that can tell.
 
 ## The whole decision
 

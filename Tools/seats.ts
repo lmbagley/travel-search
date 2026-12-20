@@ -9,9 +9,14 @@
  * wins (it is this flight's own map) and the seat line names the row, so the config can
  * be corrected.
  *
- * A "blocked" seat is listed (it can open up before departure, which is what the seat
- * monitor watches for) but is never bookable, for anyone. Elite status does not change
- * that: an airline desk could not assign a seat that the map showed as blocked.
+ * An exit row makes exit seats only from each window to the first aisle inboard of it
+ * (`outboardSeats`): on a twin-aisle row the centre section is not an exit seat.
+ *
+ * A "blocked" seat is held by the airline. Whether a traveller can pick it depends on the
+ * airline and on why it is held, and the map says neither: on United, an elite traveller
+ * could pick two held exit-row seats on one flight and none of the held exit-row seats on
+ * another. So a blocked seat is listed (it can open up, which is what the seat monitor
+ * watches for) but never counted as bookable.
  */
 
 import type { Config } from "./painfulness.ts";
@@ -107,6 +112,34 @@ interface MapRows {
   rows: RowData;
   pageExit: boolean;
   pageLegroom: boolean;
+  /** Seats that are exit seats when their row is an exit row. */
+  outboard: Set<string>;
+}
+
+/**
+ * Seats that count as exit seats when their row is an exit row: on each side, every seat
+ * from the window to the first aisle inboard. That is the FAA's definition of an exit seat,
+ * 14 CFR 121.585(a): "each seat in a row of seats through which passengers would have to
+ * pass to gain access to an exit, from the first seat inboard of the exit to the first
+ * aisle inboard of the exit". On a single aisle it is the whole row. On a twin aisle the
+ * centre section is past the first aisle, so it is not: on a United 777 economy exit row,
+ * A-C and J-L are the exit seats and D-G are ordinary extra-legroom seats. Seat letters
+ * run left to right across a row; a row with no aisle seat is all outboard.
+ */
+export function outboardSeats(seats: CheckedSeat[]): Set<string> {
+  const byRow = new Map<number, CheckedSeat[]>();
+  for (const s of seats) byRow.set(s.row, [...(byRow.get(s.row) ?? []), s]);
+  const out = new Set<string>();
+  for (const row of byRow.values()) {
+    row.sort((a, b) => a.letter.localeCompare(b.letter));
+    const aisles = row.flatMap((s, i) => (s.position === "aisle" ? [i] : []));
+    const first = aisles[0] ?? row.length;
+    const last = aisles[aisles.length - 1] ?? -1;
+    row.forEach((s, i) => {
+      if (i <= first || i >= last) out.add(s.id);
+    });
+  }
+  return out;
 }
 
 function mapRows(cfg: Config, map: CheckedSeatMap): MapRows {
@@ -114,6 +147,7 @@ function mapRows(cfg: Config, map: CheckedSeatMap): MapRows {
     rows: rowDataFor(cfg, map.request.airline, map.aircraftCode, map.layout),
     pageExit: map.facts.includes("exitRow"),
     pageLegroom: map.facts.includes("extraLegroom"),
+    outboard: outboardSeats(map.seats),
   };
 }
 
@@ -163,7 +197,11 @@ function toSitable(cfg: Config, m: MapRows, s: CheckedSeat, openMiddleAdjacent: 
   const base = {
     id: s.id,
     position: s.position,
-    exitRow: m.pageExit ? s.exitRow === true : rows.exitRowsKnown ? rows.exitRows.includes(s.row) : ("unknown" as const),
+    exitRow: m.pageExit
+      ? s.exitRow === true && m.outboard.has(s.id)
+      : rows.exitRowsKnown
+        ? rows.exitRows.includes(s.row) && m.outboard.has(s.id)
+        : ("unknown" as const),
     extraLegroom: m.pageLegroom
       ? s.extraLegroom === true
       : rows.extraLegroomRowsKnown

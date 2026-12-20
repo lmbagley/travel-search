@@ -49,7 +49,10 @@ connects in 35 minutes. The tool is built to say so.
   when it marks them, else from `seat_data` in the config; when it says UNKNOWN, say UNKNOWN.
   A `⚠` on a seat line means the map and `seat_data` disagree: the map was used; offer to
   correct `seat_data`.
-- **A blocked seat is not an option.** Never present one as bookable, for any status.
+- **A blocked seat is held, not open.** Never present one as bookable; say it may open to
+  the user on the airline's own site, which is the only place that can tell.
+- **Exit seats run from the window to the first aisle.** On a twin-aisle exit row the
+  centre section is not an exit seat (14 CFR 121.585(a)).
 - **Completeness before ranking.** Exit code 4 means the data is incomplete (Google showed
   fewer rows than it said it found; seats.aero had more pages). Say so; do not present a
   partial set as the answer.
