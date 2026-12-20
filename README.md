@@ -77,7 +77,7 @@ Everything about you lives in one file outside the repo:
 | `sources.schedule.driver_cmd` | Your browser CLI |
 | `sources.award.api_key` | Where your seats.aero key lives (a reference, never the key) |
 | `seating.preference_order` | Your seat ladder, best rung first |
-| `seat_data` | Exit, extra-legroom and bulkhead rows per airline and aircraft, from a source you can cite |
+| `seat_data` | Exit, extra-legroom and bulkhead rows per airline and cabin layout or aircraft code, from a source you can cite; a seat map that marks them itself wins |
 | `sources.seatmap` | Your seat-map plug-in |
 | `monitor` | Flights to watch, the seat you hold, and a reference to your Discord webhook |
 
@@ -151,7 +151,10 @@ sources:
 The contract is one file, `Tools/seatmap-api.ts`, and
 [docs/seatmap-plugins.md](docs/seatmap-plugins.md) explains how to write one.
 travel-search checks everything a plug-in returns (versions, seat ids, states, dates,
-fare-class counts) and refuses anything it cannot trust rather than ranking it. Plug-ins
+fare-class counts) and refuses anything it cannot trust rather than ranking it. A plug-in
+may also pass on what the page itself marks (exit-row and extra-legroom seats) and the
+exact cabin layout it names; those beat `seat_data`, and `seat_data` can be keyed by
+layout. Plug-ins
 use the same browser driver as Google Flights, so requests stay paced and serial, and a
 lock file keeps two travel-search processes from driving the browser at once.
 

@@ -190,6 +190,13 @@ describe("a seat's state is never hidden", () => {
     expect(line).not.toContain("open /");
   });
 
+  test("the seat line names the cabin layout and any page/seat_data disagreement", () => {
+    const line = renderSeatLine({ ...leg([]), layout: "73X-1", notes: ["page marks exit row 23 that seat_data 739 does not list"] });
+    expect(line).toContain("(Boeing 737-900, layout 73X-1)");
+    expect(line).toContain("⚠ page marks exit row 23 that seat_data 739 does not list");
+    expect(renderSeatLine(leg([]))).not.toContain("layout");
+  });
+
   test("a missing price prints n/a, never a number", () => {
     expect(renderDecision({ rows: [row([])] })).toContain("first: n/a");
   });

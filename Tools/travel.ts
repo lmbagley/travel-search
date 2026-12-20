@@ -100,6 +100,7 @@ async function cmdSeats(rest: string[], cfg: Config) {
     return;
   }
   console.log(renderSeatLine(reality, req.cabin));
+  console.log(`  rows   exit: ${reality.exitRowsFrom ?? "UNKNOWN"} | extra legroom: ${reality.extraLegroomFrom ?? "UNKNOWN"}`);
   for (const s of reality.sitable.slice(0, 20)) {
     console.log(`    ${seatToken(s).padEnd(10)} ${s.position.padEnd(6)} ${(s.tier >= 0 ? `T${s.tier + 1}` : "off").padEnd(4)} ${s.state}`);
   }

@@ -12,6 +12,8 @@
  * loader refuses a provider built for a different version.
  */
 
+/** travel-search 1.4.0 added the optional `layout`, `facts`, `exitRow` and `extraLegroom`
+ *  fields; they are additive, so version 1 plug-ins without them load unchanged. */
 export const SEATMAP_API_VERSION = 1;
 
 /** The only states a provider may report. Anything else is rejected, never guessed. */
@@ -37,13 +39,31 @@ export interface ProviderSeat {
   /** Horizontal drawing coordinate. Within a row, outermost seats are windows and the
    *  seats beside the widest gap are aisles. Needed only when `position` is absent. */
   x?: number;
+  /** Optional, and only when the map lists "exitRow" in `facts`: whether the source marks
+   *  this seat's row as an exit row. Absent then means false. */
+  exitRow?: boolean;
+  /** Optional, and only when the map lists "extraLegroom" in `facts`: whether the source
+   *  marks this seat as extra legroom (Economy Plus, Main Cabin Extra...). Absent means false. */
+  extraLegroom?: boolean;
 }
+
+/** Seat facts a source can state for every seat on a map. */
+export type SeatFact = "exitRow" | "extraLegroom";
+export const SEAT_FACTS: readonly SeatFact[] = ["exitRow", "extraLegroom"];
 
 export interface SeatMap {
   request: SeatMapRequest;
   aircraftName: string; // as printed, e.g. "Boeing 737-900"
   /** Equipment code as the source prints it. Keys `seat_data` in the config. */
   aircraftCode: string;
+  /** Optional. The source's exact cabin layout when it names one, e.g. "738-1" or "21N".
+   *  One aircraft code can cover layouts that number their rows differently, so
+   *  `seat_data` is looked up by layout first, then by aircraftCode. Letters, digits and
+   *  "-" only. */
+  layout?: string;
+  /** Optional. Facts the source states for EVERY seat on this map, read from the page,
+   *  never inferred. A listed fact beats `seat_data`; an unlisted one falls back to it. */
+  facts?: SeatFact[];
   seats: ProviderSeat[]; // only seats in the requested cabin
 }
 

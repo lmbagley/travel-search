@@ -12,12 +12,14 @@ import { str, type Config } from "./painfulness.ts";
 import { resolveSecret } from "./secrets.ts";
 import {
   SEATMAP_API_VERSION,
+  SEAT_FACTS,
   SEAT_STATES,
   type AvailabilityResult,
   type BrowserDriver,
   type ProviderSeat,
   type SeatMap,
   type SeatMapProvider,
+  type SeatFact,
   type SeatMapRequest,
   type SeatPosition,
 } from "./seatmap-api.ts";
@@ -110,12 +112,14 @@ export interface CheckedSeat extends ProviderSeat {
   position: SeatPosition;
 }
 
-export interface CheckedSeatMap extends Omit<SeatMap, "seats"> {
+export interface CheckedSeatMap extends Omit<SeatMap, "seats" | "facts"> {
   seats: CheckedSeat[];
+  facts: SeatFact[];
   source: string;
 }
 
 const SEAT_ID = /^(\d{1,3})([A-Z])$/;
+const LAYOUT = /^[A-Za-z0-9][A-Za-z0-9-]{0,23}$/;
 
 /** Check a provider's seat map and derive any missing seat positions. Throws on anything
  *  that cannot be trusted; never drops a bad seat quietly. */
@@ -126,6 +130,13 @@ export function checkSeatMap(raw: unknown, req: SeatMapRequest, source: string):
   if (typeof m.aircraftCode !== "string" || !m.aircraftCode.trim()) throw new Error(`${where}: aircraftCode missing`);
   if (!Array.isArray(m.seats)) throw new Error(`${where}: seats is not a list`);
   if (m.seats.length === 0) throw new Error(`${where}: zero seats returned — the source rendered nothing usable, so nothing is ranked`);
+  if (m.layout !== undefined && (typeof m.layout !== "string" || !LAYOUT.test(m.layout))) {
+    throw new Error(`${where}: layout ${JSON.stringify(m.layout)} is not letters, digits and "-"`);
+  }
+  if (m.facts !== undefined && (!Array.isArray(m.facts) || m.facts.some((x) => !SEAT_FACTS.includes(x)))) {
+    throw new Error(`${where}: facts ${JSON.stringify(m.facts)}; allowed: ${SEAT_FACTS.join(", ")}`);
+  }
+  const facts = [...new Set(m.facts ?? [])];
 
   const seen = new Set<string>();
   const seats: CheckedSeat[] = [];
@@ -145,13 +156,24 @@ export function checkSeatMap(raw: unknown, req: SeatMapRequest, source: string):
     if (s.position === undefined && (typeof s.x !== "number" || !Number.isFinite(s.x))) {
       throw new Error(`${where}: seat ${id} has neither a position nor an x coordinate to derive one from`);
     }
-    seats.push({ ...s, id, row: Number(mm[1]), letter: mm[2]!, position: s.position ?? "middle" });
+    // A seat fact is only meaningful when the map says the source covered every seat;
+    // otherwise a lone "exitRow: true" would hide that the other rows are unknown.
+    const flags: Partial<Record<SeatFact, boolean>> = {};
+    for (const k of SEAT_FACTS) {
+      const v = (s as unknown as Record<string, unknown>)[k];
+      if (v !== undefined && typeof v !== "boolean") throw new Error(`${where}: seat ${id} has ${k} ${JSON.stringify(v)}; must be true or false`);
+      if (v !== undefined && !facts.includes(k)) throw new Error(`${where}: seat ${id} states ${k} but the map does not list "${k}" in facts`);
+      if (facts.includes(k)) flags[k] = v === true;
+    }
+    seats.push({ ...s, ...flags, id, row: Number(mm[1]), letter: mm[2]!, position: s.position ?? "middle" });
   }
   derivePositions(seats, m.seats as ProviderSeat[]);
   return {
     request: req,
     aircraftName: typeof m.aircraftName === "string" && m.aircraftName ? m.aircraftName : m.aircraftCode,
     aircraftCode: m.aircraftCode.trim(),
+    ...(m.layout ? { layout: m.layout } : {}),
+    facts,
     seats,
     source,
   };

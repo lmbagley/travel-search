@@ -369,10 +369,11 @@ export function renderSeatLine(sr: LegSeatReality, economyCabin = "Y"): string {
   const ladderBlocked = sr.sitable.filter((s) => s.tier >= 0 && !s.bookable).length;
   const none = sr.cabin === economyCabin && noAcceptableSeat(sr.sitable);
   return (
-    `  seats  ${sr.leg} ${sr.cabin} (${sr.aircraft}): ${sr.open} open / ${sr.occupied} occ / ${sr.blocked} blk` +
+    `  seats  ${sr.leg} ${sr.cabin} (${sr.aircraft}${sr.layout ? `, layout ${sr.layout}` : ""}): ${sr.open} open / ${sr.occupied} occ / ${sr.blocked} blk` +
     ` | ladder: ${ladderOpen} open${ladderBlocked ? ` (+${ladderBlocked} blocked)` : ""}` +
     `${sr.exitRowsKnown ? "" : " | exit rows UNKNOWN"}${sr.extraLegroomRowsKnown ? "" : " | extra-legroom rows UNKNOWN"}` +
     ` | best: ${top || "none sit-able"}` +
+    (sr.notes?.length ? ` | ⚠ ${sr.notes.join("; ")}` : "") +
     (none ? `  ⚠ NO ACCEPTABLE SEAT — nothing on your ladder is open${ladderBlocked ? ` (${ladderBlocked} ladder seat${ladderBlocked > 1 ? "s" : ""} blocked)` : ""}` : "")
   );
 }
