@@ -57,6 +57,7 @@ What you get in `ctx`:
 | `aircraftCode` | Required. It keys `seat_data` in the user's config, so print it the way the source does. |
 | `layout` | Optional: the exact cabin layout when the page names one (letters, digits, `-`). `seat_data` is looked up by layout first, then by `aircraftCode`, because one code can cover layouts numbered differently. |
 | `facts`, `exitRow`, `extraLegroom` | Optional. List a fact in `facts` only when the page states it for **every** seat on the map; each seat then carries it as `true` or `false` (absent means `false`). A seat fact not listed in `facts`, or a non-boolean one, is refused. A listed fact beats `seat_data`; when they disagree the seat line names the row. |
+| `operatingAirline` | Optional, on an availability segment: the airline that flies a codeshare leg, when the source names it (two characters). `decide` then reads no seat map for that leg and says which airline's number to use. |
 | availability | Dates `YYYY-MM-DD`, times `HH:MM` 24h local, fare-class counts 0–9, and `complete: false` only with a `note` saying why. |
 
 Anything else is an error naming the seat or field. Nothing is dropped quietly, and a

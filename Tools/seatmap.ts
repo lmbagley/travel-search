@@ -240,6 +240,9 @@ export function checkAvailability(raw: unknown, source: string): AvailabilityRes
       }
       for (const k of ["departDate", "arriveDate"] as const) if (!ISO.test(s[k] ?? "")) throw new Error(`${at}: ${k} must be YYYY-MM-DD, got ${JSON.stringify(s[k])}`);
       for (const k of ["departTime", "arriveTime"] as const) if (!HHMM.test(s[k] ?? "")) throw new Error(`${at}: ${k} must be HH:MM (24h), got ${JSON.stringify(s[k])}`);
+      if (s.operatingAirline !== undefined && (typeof s.operatingAirline !== "string" || !/^[A-Z0-9]{2}$/.test(s.operatingAirline))) {
+        throw new Error(`${at}: operatingAirline must be a two-character airline code, got ${JSON.stringify(s.operatingAirline)}`);
+      }
       if (!Array.isArray(s.buckets)) throw new Error(`${at}: buckets is not a list`);
       for (const b of s.buckets) {
         if (typeof b?.cls !== "string" || !/^[A-Z]$/.test(b.cls)) throw new Error(`${at}: bad fare class ${JSON.stringify(b?.cls)}`);

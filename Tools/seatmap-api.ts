@@ -90,6 +90,10 @@ export interface AvailSegment {
   arriveTime: string; // HH:MM 24h, local
   aircraft: string; // equipment code
   buckets: BucketCount[];
+  /** Optional (1.4.0): the airline that flies this leg when it is not `airline` (a codeshare),
+   *  as the source names it. Seat-map sources generally map a flight only under the operating
+   *  airline's own number, so `decide` reads no seat map for such a leg and says why. */
+  operatingAirline?: string;
 }
 
 export interface AvailItinerary {

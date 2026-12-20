@@ -124,6 +124,23 @@ describe("decide, end to end against a fake plug-in", () => {
     expect(line).toContain("source said: try again later");
   });
 
+  test("a codeshare leg reads no seat map and names the airline whose number to use (live 2026-12-19)", async () => {
+    const seen: SeatMapRequest[] = [];
+    const p = fakeProvider(seen);
+    const coded: AvailItinerary = { segments: [{ ...NONSTOP.segments[0]!, flightNumber: "7001", operatingAirline: "NH" }] };
+    p.availability = async () => ({ itineraries: [coded], complete: true });
+    const res = await decide(cfg, browser, p, "ORD", "SFO", "2027-03-10", { airlines: ["UA"], seatmaps: true });
+    expect(seen).toHaveLength(0);
+    const line = renderDecision(res).split("\n").find((l) => l.includes("seats  UA 7001"));
+    expect(line).toContain("UNAVAILABLE — operated by NH");
+  });
+
+  test("an operating airline that is not a two-character code is refused", async () => {
+    const p = fakeProvider();
+    p.availability = async () => ({ itineraries: [{ segments: [{ ...NONSTOP.segments[0]!, operatingAirline: "All Nippon" }] }], complete: true });
+    await expect(decide(cfg, browser, p, "ORD", "SFO", "2027-03-10", { airlines: ["UA"], seatmaps: false })).rejects.toThrow(/operatingAirline/);
+  });
+
   test("bad availability from a provider is refused before ranking", async () => {
     const p = fakeProvider();
     p.availability = async () => ({ itineraries: [{ segments: [{ ...NONSTOP.segments[0]!, departTime: "8:00 AM" }] }], complete: true });
